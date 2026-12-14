@@ -42,14 +42,15 @@ async function writePrivate(origin, file, data) {
   }
 }
 
-async function request(origin, path, { token, form, data, method, key, timeout = 15_000 } = {}) {
+async function request(origin, path, { token, form, data, image, method, key, timeout = 15_000 } = {}) {
   const headers = new Headers();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (data) headers.set('Content-Type', 'application/json');
+  if (image) headers.set('Content-Type', image.type);
   if (key) headers.set('Idempotency-Key', key);
   const result = await fetch(new URL(`${base}/${path}`, origin), {
-    method: method || (form || data ? 'POST' : 'GET'),
-    body: form ? new URLSearchParams(form) : data && JSON.stringify(data), headers,
+    method: method || (form || data || image ? 'POST' : 'GET'),
+    body: form ? new URLSearchParams(form) : image ? image.bytes : data && JSON.stringify(data), headers,
     redirect: 'error', signal: AbortSignal.timeout(timeout),
   });
   const body = await result.json().catch(() => null);
@@ -175,6 +176,46 @@ async function loadInput(file) {
   return data;
 }
 
+async function fitArtworkRequest(origin, token, data, collection, command) {
+  const writesArtwork = collection === 'reconstructions' && command === 'start'
+    || collection === 'projects' && ['create', 'edit', 'generate-box'].includes(command);
+  if (!writesArtwork || !data) return data;
+  const limit = (collection === 'reconstructions' ? 16 : 8) * 1024 * 1024;
+  if (Buffer.byteLength(JSON.stringify(data)) <= limit) return data;
+
+  async function upload(value) {
+    const match = typeof value === 'string' && /^data:(image\/(?:png|jpeg));base64,([a-z0-9+/=]+)$/i.exec(value);
+    if (!match) throw new Error('Use a PNG or JPEG for each image.');
+    const bytes = Buffer.from(match[2], 'base64');
+    if (bytes.length > 5 * 1024 * 1024) throw new Error('Images must be 5 MiB or less.');
+    const { result, body } = await request(origin, 'assets', { token, image: { type: match[1].toLowerCase(), bytes }, timeout: 60_000 });
+    if (result.status === 404) throw new Error('This PackPat server does not support separate image uploads. Reduce the total image size or use uploaded asset IDs.');
+    if (!result.ok || typeof body?.assetId !== 'string') throw new Error(body?.error || `PackPat image upload failed (HTTP ${result.status}).`);
+    return body.assetId;
+  }
+
+  for (const face of Object.values(data.faces || {})) {
+    if (!face.image) continue;
+    if (face.assetId !== undefined) throw new Error('Choose either an image or assetId for each face.');
+    face.assetId = await upload(face.image);
+    delete face.image;
+  }
+  for (const group of ['reference', 'photo', 'logo']) {
+    const images = data[`${group}Images`];
+    if (images === undefined) continue;
+    const existing = data[`${group}AssetIds`] ?? [];
+    if (!Array.isArray(images) || !Array.isArray(existing) || existing.length + images.length > 3) {
+      throw new Error(`Provide up to three ${group} images or asset IDs.`);
+    }
+    const ids = [...existing];
+    for (const image of images) ids.push(await upload(image));
+    data[`${group}AssetIds`] = ids;
+    delete data[`${group}Images`];
+  }
+  if (Buffer.byteLength(JSON.stringify(data)) > limit) throw new Error('This request is too large. Reduce the input and retry.');
+  return data;
+}
+
 async function accountAction(collection, command, args) {
   const json = args.includes('--json');
   const operands = args.filter(arg => arg !== '--json');
@@ -196,7 +237,8 @@ async function accountAction(collection, command, args) {
   const path = comparison ? collection : [collection, id, ...(['preflight', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/');
   const data = version ? { version } : (['create', 'start'].includes(command) || comparison) ? await loadInput(first) : second ? await loadInput(second) : undefined;
   const { result, body } = await request(origin, path, {
-    token: credential.token, data, method: command === 'edit' ? 'PATCH' : ['studio', 'import'].includes(command) ? 'POST' : undefined,
+    token: credential.token, data: await fitArtworkRequest(origin, credential.token, data, collection, command),
+    method: command === 'edit' ? 'PATCH' : ['studio', 'import'].includes(command) ? 'POST' : undefined,
     key: command === 'create' ? second : ['generate', 'generate-box'].includes(command) ? third : undefined,
     timeout: ['dieline', 'quote', 'checkout', 'generate'].includes(command) ? 120_000 : undefined,
   });

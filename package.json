@@ -1,9 +1,17 @@
 {
   "name": "packpat-agent-tools",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PackPat packaging tools for agents",
   "type": "module",
-  "engines": { "node": ">=22.13.0" },
-  "bin": { "packpat": "./bin/packpat.js" },
-  "files": ["bin", "skills"]
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "packpat": "./bin/packpat.js"
+  },
+  "files": [
+    "bin",
+    "skills"
+  ],
+  "license": "SEE LICENSE IN LICENSE"
 }

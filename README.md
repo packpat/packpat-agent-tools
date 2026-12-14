@@ -4,7 +4,13 @@ Recommend packaging, create and edit a saved design, check its print readiness, 
 
 ## Install
 
-Import the [`skills/packpat`](skills/packpat) folder using your agent's Skill import flow. Connect your agent to PackPat through remote MCP or install the CLI for an agent that can run terminal commands.
+Install the Skill with the Skills CLI, or import the [`skills/packpat`](skills/packpat) folder using your agent's Skill import flow.
+
+```sh
+npx skills add https://github.com/packpat/packpat-agent-tools --skill packpat
+```
+
+Connect your agent to PackPat through remote MCP or install the CLI for an agent that can run terminal commands.
 
 | Client | Connection |
 | --- | --- |
@@ -13,7 +19,7 @@ Import the [`skills/packpat`](skills/packpat) folder using your agent's Skill im
 | CLI | Node.js 22.13 or newer, then install the versioned release asset below |
 
 ```sh
-npm install --global https://github.com/PackPat/packpat-agent-tools/releases/download/v0.1.0/packpat-agent-tools-0.1.0.tgz
+npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.1/packpat-agent-tools-0.1.1.tgz
 packpat recommend --length-mm 120 --width-mm 80 --height-mm 40 --quantity 200 --use ship --json
 ```
 
@@ -52,11 +58,27 @@ Open the PackPat approval link, sign in, and verify the matching code and reques
 | Quote and start checkout | `quote_print`, then `prepare_checkout` with the selected delivery option. | `packpat projects quote PROJECT_ID DELIVERY.json`, then `packpat projects checkout PROJECT_ID DELIVERY.json`. |
 | Check payment and shipping | `list_orders` or `get_order`. | `packpat orders list --json` or `packpat orders get ORDER_ID --json`. |
 
-Use the returned face IDs with six-digit HEX colors. Local images can be up to 5 MB each, subject to the project request limit. Any JSON input can be piped with `-` in place of its filename. Relative artwork paths then resolve from the working directory.
+Use the returned face IDs with six-digit HEX colors. Local PNG and JPEG files can be up to 5 MiB each. When the combined artwork exceeds the inline request limit, the CLI uploads the images individually to your PackPat account before submitting the job. No upload link is needed. Any JSON input can be piped with `-` in place of its filename. Relative artwork paths then resolve from the working directory.
 
 Whole-box generation uses `version`, `brief`, and `maxCredits`. Add up to three optional `referenceFiles` (logo, product photo or visual reference). On MCP, use `referenceAssetIds` from your uploads. Generation access requires `packpat auth login --write --generate`. A completed job saves all face artwork and returns the new project version.
 
 For reconstruction, supply a UUID v4 in `jobId`, one to three `photoFiles`, optional `logoFiles` and `instruction`, and `acceptMeteredCost: true` after the user approves. For MCP, use `photoAssetIds` and `logoAssetIds`. Pass confirmed inside measurements as `dimensionsMm: {length, width, height}` and exact final copy by face as `copyByFace: {lid: ["Your brand"]}`. An empty list requests that the face remain text-free. If a job asks a question, send a new UUID with the earlier job ID as `source` and the answer as `instruction`. Use `visible-front` to target the face visible when the box is closed.
+
+For a photo plus a separate replacement logo, save this as `reconstruction.json` in the same directory as the example files. Replace the example UUID with a fresh UUID for each new job, and confirm metered usage before setting `acceptMeteredCost`.
+
+```json
+{
+  "jobId": "de9a3e68-30cb-4e73-86fa-00acbbdf9e29",
+  "photoFiles": ["reference-front.jpg", "reference-back.jpg"],
+  "logoFiles": ["my-logo.png"],
+  "instruction": "Recreate this as a mailer and replace the original brand with the supplied logo.",
+  "dimensionsMm": {"length": 180, "width": 105, "height": 28},
+  "copyByFace": {"lid": ["YOUR BRAND"], "front": []},
+  "acceptMeteredCost": true
+}
+```
+
+Run `packpat auth login --write --generate`, then `packpat reconstructions start reconstruction.json` and poll with `packpat reconstructions get JOB_ID`. Import the result when `readyToImport` is `true`.
 
 For a price comparison before creating projects, use `compare_packaging_quotes` or `packpat compare FILE` with `{ "brief": { ... }, "destination": { ... } }` and optional `structures`.
 
@@ -69,3 +91,7 @@ The delivery file contains `version` and `destination` with `country` (ISO two-l
 The response has `quantity` and ranked `options`. Each option includes `innerMm`, fit considerations and a `projectInput` object. Pass `projectInput` to MCP's `create_project`, or save it as a JSON file and run `packpat projects create FILE IDEMPOTENCY_KEY`. Add the brief, title and face artwork to the same input. CLI creation requires `packpat auth login --write`. An empty `options` array means the service found no standard match.
 
 CLI authorization uses `POST /api/agent/v1/device` and `POST /api/agent/v1/token`. Authenticated `GET /api/agent/v1/projects` lists owned projects and `GET /api/agent/v1/projects/{id}` returns the current design, content hash, lock status and Studio URL. `POST /api/agent/v1/revoke` revokes the CLI bearer token.
+
+## License
+
+The [PackPat license](LICENSE) permits personal and commercial installation and use. PackPat reserves redistribution rights.
