@@ -2,28 +2,34 @@
 
 Recommend packaging, create and edit a saved design, check its print readiness, request a quote, and track orders using the CLI or remote MCP. Use the checkout link for proof review and payment. Open the saved project in Studio for visual work or manual edits.
 
-## Install
+## Quick start in your agent
 
-Install the Skill with the Skills CLI, or import the [`skills/packpat`](skills/packpat) folder using your agent's Skill import flow.
+Paste this into Cursor, Codex, or Claude Code:
+
+> Set up PackPat using https://github.com/packpat/packpat-agent-tools/blob/main/INSTALL_FOR_AGENTS.md. Install it for this agent and recommend a shipping box for a 120 × 80 × 40 mm product, quantity 100. Show me the best option and why it fits.
+
+You can get a recommendation before signing in. When you ask to save a design, the agent gives you a link to approve access in your browser. Open the saved project in Studio when you want to review it in 3D or edit it by hand.
+
+## Install manually
+
+Use Node.js 22.20 or newer for the Skills CLI. Run this from your project. The example installs the skill for Cursor. Use `codex` or `claude-code` for those agents, or add `--global` to the first command to use the Skill across projects.
 
 ```sh
-npx skills add https://github.com/packpat/packpat-agent-tools --skill packpat
+npx skills add packpat/packpat-agent-tools --skill packpat --agent cursor --yes
+npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.1/packpat-agent-tools-0.1.1.tgz
+packpat recommend --length-mm 120 --width-mm 80 --height-mm 40 --quantity 100 --use ship --json
 ```
 
-Connect your agent to PackPat through remote MCP or install the CLI for an agent that can run terminal commands.
+You can also import the [`skills/packpat`](skills/packpat) folder through your agent's Skill import flow. The CLI itself requires Node.js 22.13 or newer.
+
+### Connect through hosted MCP
 
 | Client | Connection |
 | --- | --- |
 | Remote MCP | `https://packpat.com/mcp` with Streamable HTTP |
 | ChatGPT | `https://packpat.com/mcp/chatgpt` for tool-level sign-in |
-| CLI | Node.js 22.13 or newer, then install the versioned release asset below |
 
-```sh
-npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.1/packpat-agent-tools-0.1.1.tgz
-packpat recommend --length-mm 120 --width-mm 80 --height-mm 40 --quantity 200 --use ship --json
-```
-
-Recommendation works before sign-in. Connect your PackPat account when you need saved projects, design credits, or orders. The CLI uses `https://packpat.com` by default. For help, contact [contact@packpat.com](mailto:contact@packpat.com).
+Add the hosted MCP URL in your agent's connector settings to use PackPat without a CLI installation. Ask it to call `recommend_packaging` to verify the connection. For help, contact [contact@packpat.com](mailto:contact@packpat.com).
 
 ## Run against a development or staging PackPat server
 
