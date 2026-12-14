@@ -1,0 +1,71 @@
+# PackPat Agent Tools
+
+Recommend packaging, create and edit a saved design, check its print readiness, request a quote, and track orders using the CLI or remote MCP. Use the checkout link for proof review and payment. Open the saved project in Studio for visual work or manual edits.
+
+## Install
+
+Import the [`skills/packpat`](skills/packpat) folder using your agent's Skill import flow. Connect your agent to PackPat through remote MCP or install the CLI for an agent that can run terminal commands.
+
+| Client | Connection |
+| --- | --- |
+| Remote MCP | `https://packpat.com/mcp` with Streamable HTTP |
+| ChatGPT | `https://packpat.com/mcp/chatgpt` for tool-level sign-in |
+| CLI | Node.js 22.13 or newer, then install the versioned release asset below |
+
+```sh
+npm install --global https://github.com/PackPat/packpat-agent-tools/releases/download/v0.1.0/packpat-agent-tools-0.1.0.tgz
+packpat recommend --length-mm 120 --width-mm 80 --height-mm 40 --quantity 200 --use ship --json
+```
+
+Recommendation works before sign-in. Connect your PackPat account when you need saved projects, design credits, or orders. The CLI uses `https://packpat.com` by default. For help, contact [contact@packpat.com](mailto:contact@packpat.com).
+
+## Run against a development or staging PackPat server
+
+Requires Node.js 22.13 or newer. Run `npm link` from this repository to install `packpat` locally, or invoke `node bin/packpat.js` directly.
+
+```sh
+PACKPAT_API_ORIGIN=http://localhost:3000 node bin/packpat.js recommend \
+  --length-mm 120 --width-mm 80 --height-mm 40 --quantity 200 --use ship --json
+```
+
+For staging MCP, use the staging server's `/mcp` or `/mcp/chatgpt` endpoint. Configure the staging OAuth callback on that server. `recommend_packaging` uses the same input and result as the CLI.
+
+## Read saved projects
+
+```sh
+packpat auth login
+packpat projects list --json
+packpat projects get PROJECT_ID --json
+packpat auth logout
+```
+
+Open the PackPat approval link, sign in, and verify the matching code and requested permissions. For an agent terminal, use `packpat auth login --write --no-browser --no-wait` and then `packpat auth finish` after user approval. Use `--no-browser` when running on a remote machine. The approved CLI can read your own saved projects for seven days. `auth logout` revokes the session. The client stores credentials in a per-origin file under `~/.config/packpat` with owner-only permissions on POSIX systems.
+
+## From design to paid order
+
+| Step | Remote MCP | CLI |
+| --- | --- | --- |
+| Apply artwork | `prepare_upload`, share its link, then use the named `assets` from `get_upload` in face patches. One link supports up to six images. Add a new image to replace a placement with a new asset ID. | Set `faces.<face>.imageFile` to a PNG or JPEG path relative to the input JSON. |
+| Generate a coordinated box | After `prepare_dieline`, call `generate_box` and poll `get_generation`. | Run `packpat projects generate-box PROJECT_ID BRIEF.json IDEMPOTENCY_KEY`, then `packpat jobs get JOB_ID`. |
+| Recreate packaging | Upload packaging photos and logo separately. Call `start_reconstruction`, poll `get_reconstruction`, then `import_reconstruction`. | Use `packpat reconstructions start INPUT.json`, `packpat reconstructions get JOB_ID`, and `packpat reconstructions import JOB_ID`. |
+| Prepare production layout | `prepare_dieline`, then `preflight_design`. | `packpat projects dieline PROJECT_ID --version HASH`, then `packpat projects preflight PROJECT_ID`. A JSON file containing `{"version":"CURRENT_VERSION"}` also works. |
+| Quote and start checkout | `quote_print`, then `prepare_checkout` with the selected delivery option. | `packpat projects quote PROJECT_ID DELIVERY.json`, then `packpat projects checkout PROJECT_ID DELIVERY.json`. |
+| Check payment and shipping | `list_orders` or `get_order`. | `packpat orders list --json` or `packpat orders get ORDER_ID --json`. |
+
+Use the returned face IDs with six-digit HEX colors. Local images can be up to 5 MB each, subject to the project request limit. Any JSON input can be piped with `-` in place of its filename. Relative artwork paths then resolve from the working directory.
+
+Whole-box generation uses `version`, `brief`, and `maxCredits`. Add up to three optional `referenceFiles` (logo, product photo or visual reference). On MCP, use `referenceAssetIds` from your uploads. Generation access requires `packpat auth login --write --generate`. A completed job saves all face artwork and returns the new project version.
+
+For reconstruction, supply a UUID v4 in `jobId`, one to three `photoFiles`, optional `logoFiles` and `instruction`, and `acceptMeteredCost: true` after the user approves. For MCP, use `photoAssetIds` and `logoAssetIds`. Pass confirmed inside measurements as `dimensionsMm: {length, width, height}` and exact final copy by face as `copyByFace: {lid: ["Your brand"]}`. An empty list requests that the face remain text-free. If a job asks a question, send a new UUID with the earlier job ID as `source` and the answer as `instruction`. Use `visible-front` to target the face visible when the box is closed.
+
+For a price comparison before creating projects, use `compare_packaging_quotes` or `packpat compare FILE` with `{ "brief": { ... }, "destination": { ... } }` and optional `structures`.
+
+The delivery file contains `version` and `destination` with `country` (ISO two-letter code), `zip`, and optionally `addressType` (`business` or `residential`). Checkout additionally accepts a `service` from the quote's option IDs. If the customer already gave you their delivery details for this purchase, pass an optional `recipient` object with `name`, `contact`, `phone`, `line`, `city`, and `province` to prefill checkout. Share the returned `continueUrl` so users can review the saved proof and confirm payment in PackPat.
+
+## API v1
+
+`POST /api/agent/v1/recommend` accepts JSON. `lengthMm`, `widthMm` and `heightMm` are required positive numbers. Optional fields are `weightG`, `quantity`, `use` (`ship`, `gift`, `shelf`), `budget` (`low`, `mid`, `high`), `fragile` and `hasBox`.
+
+The response has `quantity` and ranked `options`. Each option includes `innerMm`, fit considerations and a `projectInput` object. Pass `projectInput` to MCP's `create_project`, or save it as a JSON file and run `packpat projects create FILE IDEMPOTENCY_KEY`. Add the brief, title and face artwork to the same input. CLI creation requires `packpat auth login --write`. An empty `options` array means the service found no standard match.
+
+CLI authorization uses `POST /api/agent/v1/device` and `POST /api/agent/v1/token`. Authenticated `GET /api/agent/v1/projects` lists owned projects and `GET /api/agent/v1/projects/{id}` returns the current design, content hash, lock status and Studio URL. `POST /api/agent/v1/revoke` revokes the CLI bearer token.
