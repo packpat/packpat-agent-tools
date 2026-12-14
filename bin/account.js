@@ -236,11 +236,13 @@ async function accountAction(collection, command, args) {
   if (!credential?.token || credential.expiresAt <= Date.now()) throw new Error('Run packpat auth login first.');
   const path = comparison ? collection : [collection, id, ...(['preflight', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/');
   const data = version ? { version } : (['create', 'start'].includes(command) || comparison) ? await loadInput(first) : second ? await loadInput(second) : undefined;
+  // Requests that carry pictures, or make the server process them, get as long as the other slow ones.
+  const slow = ['dieline', 'quote', 'checkout', 'generate', 'generate-box', 'create', 'edit', 'start', 'import'];
   const { result, body } = await request(origin, path, {
     token: credential.token, data: await fitArtworkRequest(origin, credential.token, data, collection, command),
     method: command === 'edit' ? 'PATCH' : ['studio', 'import'].includes(command) ? 'POST' : undefined,
     key: command === 'create' ? second : ['generate', 'generate-box'].includes(command) ? third : undefined,
-    timeout: ['dieline', 'quote', 'checkout', 'generate'].includes(command) ? 120_000 : undefined,
+    timeout: slow.includes(command) ? 120_000 : undefined,
   });
   if (!result.ok || !body) {
     if (json && body) console.error(JSON.stringify(body));

@@ -8,7 +8,7 @@ Paste this into Cursor, Codex, or Claude Code:
 
 > Set up PackPat using https://github.com/packpat/packpat-agent-tools/blob/main/INSTALL_FOR_AGENTS.md. Install it for this agent and recommend a shipping box for a 120 × 80 × 40 mm product, quantity 100. Show me the best option and why it fits.
 
-You can get a recommendation before signing in. When you ask to save a design, the agent gives you a link to approve access in your browser. Open the saved project in Studio when you want to review it in 3D or edit it by hand.
+With the CLI you can get a recommendation before signing in. When you ask to save a design, the agent gives you a link to approve access in your browser. Open the saved project in Studio when you want to review it in 3D or edit it by hand.
 
 ## Install manually
 
@@ -29,7 +29,7 @@ You can also import the [`skills/packpat`](skills/packpat) folder through your a
 | Remote MCP | `https://packpat.com/mcp` with Streamable HTTP |
 | ChatGPT | `https://packpat.com/mcp/chatgpt` for tool-level sign-in |
 
-Add the hosted MCP URL in your agent's connector settings to use PackPat without a CLI installation. Ask it to call `recommend_packaging` to verify the connection. For help, contact [contact@packpat.com](mailto:contact@packpat.com).
+Add the hosted MCP URL in your agent's connector settings to use PackPat without a CLI installation. `/mcp` asks you to sign in to PackPat when you connect, before any tool, including recommendations. `/mcp/chatgpt` asks only when a tool needs your account. Ask your agent to call `recommend_packaging` to verify the connection. For help, contact [contact@packpat.com](mailto:contact@packpat.com).
 
 ## Run against a development or staging PackPat server
 
