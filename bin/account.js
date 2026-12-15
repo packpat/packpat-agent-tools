@@ -216,15 +216,38 @@ async function fitArtworkRequest(origin, token, data, collection, command) {
   return data;
 }
 
+// A saved design carries every picture inline, megabytes of text that bury the answer an agent asked for.
+function withoutPictureData(value) {
+  if (typeof value === 'string') return value.startsWith('data:') ? `(picture, ${Math.round(value.length * .75 / 1024)} KB, left out: use --full)` : value;
+  if (Array.isArray(value)) return value.map(withoutPictureData);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutPictureData(item)]));
+  return value;
+}
+
+async function savePreview(body, id, folder) {
+  const directory = resolve(folder || 'packpat-preview');
+  await mkdir(directory, { recursive: true });
+  const files = {};
+  for (const image of body.images || []) {
+    // The version is in the name so a chat that remembers pictures by address shows the new one after a change.
+    const file = join(directory, `${id.slice(0, 11)}-${String(body.version).slice(0, 8)}-${image.name.replace(/[^\w-]/g, '')}.jpg`);
+    await writeFile(file, Buffer.from(image.data, 'base64'));
+    files[image.name] = file;
+  }
+  console.log(JSON.stringify({ version: body.version, files, studioUrl: body.studioUrl }, null, 2));
+}
+
 async function accountAction(collection, command, args) {
   const json = args.includes('--json');
-  const operands = args.filter(arg => arg !== '--json');
+  const full = args.includes('--full');
+  const operands = args.filter(arg => arg !== '--json' && arg !== '--full');
+  const folder = command === 'preview' && operands.length === 2 ? operands.pop() : null;
   const inlineVersion = command === 'dieline' && operands[1] === '--version';
   if (inlineVersion && (operands.length !== 3 || !/^[a-f0-9]{64}$/.test(operands[2]))) throw new Error('Provide the current project version.');
   const version = inlineVersion ? operands.pop() : null;
   const formats = {
     comparisons: { quote: 1 }, credits: { list: 0 }, jobs: { get: 1 }, reconstructions: { start: 1, get: 1, import: 1 }, orders: { list: 0, get: 1 },
-    projects: { list: 0, get: 1, create: 2, edit: 2, preflight: 1, quote: 2, checkout: 2, studio: 1, dieline: 2, generate: 3, 'generate-box': 3 },
+    projects: { list: 0, get: 1, create: 2, edit: 2, preflight: 1, preview: 1, quote: 2, checkout: 2, studio: 1, dieline: 2, generate: 3, 'generate-box': 3 },
   }[collection];
   if (!Object.hasOwn(formats, command) || operands.length !== formats[command]) throw new Error('See packpat --help for command arguments.');
   const [first, second, third] = operands;
@@ -234,10 +257,13 @@ async function accountAction(collection, command, args) {
   const origin = accountOrigin();
   const credential = await readCredential(credentialFile(origin).file);
   if (!credential?.token || credential.expiresAt <= Date.now()) throw new Error('Run packpat auth login first.');
-  const path = comparison ? collection : [collection, id, ...(['preflight', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/');
+  const path = comparison ? collection : [collection, id, ...(['preflight', 'preview', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/');
   const data = version ? { version } : (['create', 'start'].includes(command) || comparison) ? await loadInput(first) : second ? await loadInput(second) : undefined;
+  if (command === 'generate-box' && typeof data?.brief === 'string' && data.brief.trim().length > 1000) {
+    throw new Error(`Shorten the brief to 1000 characters or fewer (it has ${data.brief.trim().length}). Nothing was charged.`);
+  }
   // Requests that carry pictures, or make the server process them, get as long as the other slow ones.
-  const slow = ['dieline', 'quote', 'checkout', 'generate', 'generate-box', 'create', 'edit', 'start', 'import'];
+  const slow = ['preview', 'dieline', 'quote', 'checkout', 'generate', 'generate-box', 'create', 'edit', 'start', 'import'];
   const { result, body } = await request(origin, path, {
     token: credential.token, data: await fitArtworkRequest(origin, credential.token, data, collection, command),
     method: command === 'edit' ? 'PATCH' : ['studio', 'import'].includes(command) ? 'POST' : undefined,
@@ -248,6 +274,8 @@ async function accountAction(collection, command, args) {
     if (json && body) console.error(JSON.stringify(body));
     throw new Error(body?.error || `PackPat request failed (HTTP ${result.status}).`);
   }
+  if (command === 'preview') return savePreview(body, id, folder);
+  if (collection === 'projects' && command === 'get' && json && !full) return console.log(JSON.stringify(withoutPictureData(body), null, 2));
   if (json || ['credits', 'jobs', 'reconstructions'].includes(collection) || !['list', 'get'].includes(command)) return console.log(JSON.stringify(body, null, 2));
   const rows = id ? [body] : body[collection];
   if (!rows.length) return console.log(`No saved PackPat ${collection}.`);

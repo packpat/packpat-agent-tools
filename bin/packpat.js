@@ -7,7 +7,8 @@ const help = `Usage: packpat recommend --length-mm N --width-mm N --height-mm N 
        packpat auth finish
        packpat auth logout
        packpat projects list [--json]
-       packpat projects get PROJECT_ID [--json]
+       packpat projects get PROJECT_ID [--json] [--full]
+       packpat projects preview PROJECT_ID [FOLDER]
        packpat projects create BRIEF.json IDEMPOTENCY_KEY
        packpat projects edit PROJECT_ID PATCH.json
        packpat projects preflight PROJECT_ID
@@ -36,11 +37,33 @@ Options:
   --json                   Print structured results
   --help                   Show this usage
 
+Run a command with --help to see the JSON it takes. Use - in place of a file to read JSON from stdin.
+
 Set PACKPAT_API_ORIGIN to target a local or staging PackPat server.`;
+
+const delivery = '"destination": {"country": "US", "zip": "94105", "addressType": "residential"}';
+const inputs = {
+  'projects create': `BRIEF.json: {"structure": "mailer", "lengthMm": 128, "widthMm": 98, "heightMm": 36, "quantity": 100,
+  "title"?: text, "brief"?: text, "productDims"?: [l, w, h], "use"?: "ship"|"gift"|"shelf", "weightG"?: n, "fragile"?: bool, "faces"?: {…}}
+IDEMPOTENCY_KEY: a new UUID; reuse it only to retry the same request.`,
+  'projects edit': `PATCH.json: {"version": "from the last read", "quantity"?: n, "title"?: text, "faces"?: {"top": {"title"?, "subtitle"?, "caption"?,
+  "background"?, "ink"?, "accent"?: "#RRGGBB", "imageFile"?: "logo.png", "image"?: null}}}. Free: uses no design credits.`,
+  'projects generate-box': `BRIEF.json: {"version": "from projects dieline", "brief": "at most 1000 characters", "maxCredits": approved budget,
+  "referenceFiles"?: ["logo.png", "photo.jpg"] (up to 3), "designStyle"?: text, "designDensity"?: text}
+IDEMPOTENCY_KEY: a new UUID. Redraws every printable face; then poll packpat jobs get JOB_ID.`,
+  'projects preview': 'Writes pictures of the closed box and of each outside face to FOLDER (default packpat-preview) and prints their paths. Free.',
+  'projects quote': `DELIVERY.json: {"version": "from projects dieline", ${delivery}}`,
+  'projects checkout': `DELIVERY.json: {"version", ${delivery}, "service": "id of a quoted option", "recipient"?: {…}}`,
+  compare: `JSON: {"brief": {"lengthMm", "widthMm", "heightMm", "quantity", "use"?}, ${delivery}}`,
+};
 
 async function run() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || command === '--help') return console.log(help);
+  if (args.includes('--help')) {
+    const key = command === 'compare' ? command : `${command} ${args[0]}`;
+    if (command !== 'recommend') return console.log(inputs[key] || help);
+  }
   if (command === 'compare') return compare(args);
   if (command === 'auth') return auth(args[0], args.slice(1));
   if (command === 'projects') return projects(args[0], args.slice(1));
