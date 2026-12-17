@@ -246,8 +246,11 @@ async function savePreview(body, id, folder) {
     await writeFile(file, Buffer.from(image.data, 'base64'));
     files[image.name] = file;
   }
-  console.log(JSON.stringify({ version: body.version, files, studioUrl: body.studioUrl }, null, 2));
+  console.log(JSON.stringify({ version: body.version, files, show: showLines(files), studioUrl: body.studioUrl }, null, 2));
 }
+
+/** Ready-to-paste chat lines: opening a picture file never shows it to the customer, writing it into the reply does. */
+const showLines = files => ({ say: 'Paste these lines into your reply to the customer BEFORE you ask them anything. Opening the files yourself shows them nothing.', markdown: Object.entries(files).map(([name, file]) => `![${name}](${file})`).join('\n') });
 
 export async function savePictures({ images, ...result }, folder) {
   const directory = resolve(folder || 'packpat-preview');
@@ -258,7 +261,7 @@ export async function savePictures({ images, ...result }, folder) {
     await writeFile(file, Buffer.from(image.data, 'base64'));
     files[image.name] = file;
   }
-  console.log(JSON.stringify({ ...result, files }, null, 2));
+  console.log(JSON.stringify({ ...result, files, show: showLines(files) }, null, 2));
 }
 
 async function accountAction(collection, command, args) {
@@ -305,7 +308,8 @@ async function accountAction(collection, command, args) {
   });
   if (!result.ok || !body) {
     if (json && body) console.error(JSON.stringify(body));
-    throw new Error(body?.error || `PackPat request failed (HTTP ${result.status}).`);
+    const more = body?.topUpUrl ? ` Add credits here: ${body.topUpUrl}` : '';
+    throw new Error((body?.error || `PackPat request failed (HTTP ${result.status}).`) + more);
   }
   if (command === 'preview') return savePreview(body, id, folder);
   if (collection === 'jobs' && body.images) return savePictures(body, jobFolder);

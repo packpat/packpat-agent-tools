@@ -127,6 +127,7 @@ async function run() {
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, 'boxes.jpg'), Buffer.from(image.data, 'base64'));
     console.log(`Picture of these boxes: ${join(directory, 'boxes.jpg')}`);
+    console.log(`Paste this line into your reply BEFORE you ask which box (opening the file shows the customer nothing):\n![boxes](${join(directory, 'boxes.jpg')})`);
   }
 }
 
