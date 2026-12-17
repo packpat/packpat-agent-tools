@@ -9,7 +9,7 @@ Check `node --version`. The Skills CLI requires Node.js 22.20 or newer. Run from
 ```sh
 PACKPAT_SKILL_AGENT=cursor # Use codex or claude-code when applicable.
 npx skills add packpat/packpat-agent-tools --skill packpat --agent "$PACKPAT_SKILL_AGENT" --yes
-npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.2/packpat-agent-tools-0.1.2.tgz
+npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.3/packpat-agent-tools-0.1.3.tgz
 packpat --help
 ```
 

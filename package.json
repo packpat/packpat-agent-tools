@@ -1,6 +1,6 @@
 {
   "name": "packpat-agent-tools",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "PackPat packaging tools for agents",
   "type": "module",
   "engines": {

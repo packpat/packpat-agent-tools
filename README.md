@@ -16,7 +16,7 @@ Use Node.js 22.20 or newer for the Skills CLI. Run this from your project. The e
 
 ```sh
 npx skills add packpat/packpat-agent-tools --skill packpat --agent cursor --yes
-npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.2/packpat-agent-tools-0.1.2.tgz
+npm install --global https://github.com/packpat/packpat-agent-tools/releases/download/v0.1.3/packpat-agent-tools-0.1.3.tgz
 packpat recommend --length-mm 120 --width-mm 80 --height-mm 40 --quantity 100 --use ship --json
 ```
 
