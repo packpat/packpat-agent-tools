@@ -178,7 +178,7 @@ async function loadInput(file) {
 
 async function fitArtworkRequest(origin, token, data, collection, command) {
   const writesArtwork = collection === 'reconstructions' && command === 'start'
-    || collection === 'projects' && ['create', 'edit', 'generate-box'].includes(command);
+    || collection === 'projects' && ['create', 'edit', 'looks', 'generate-box'].includes(command);
   if (!writesArtwork || !data) return data;
   const limit = (collection === 'reconstructions' ? 16 : 8) * 1024 * 1024;
   if (Buffer.byteLength(JSON.stringify(data)) <= limit) return data;
@@ -224,6 +224,18 @@ function withoutPictureData(value) {
   return value;
 }
 
+// Dieline coordinates and the drawing layout run to thousands of lines and no edit needs them, so the read leaves a ref to each instead.
+const bulky = ['design.factoryDieline.geometry', 'design.wholeBoxArtwork.spec'];
+const valueAt = (value, path) => path.split('.').reduce((item, key) => item && Object.hasOwn(item, key) ? item[key] : undefined, value);
+function withRefs(body, id) {
+  const short = structuredClone(body);
+  for (const path of bulky) {
+    const keys = path.split('.'), key = keys.pop(), parent = valueAt(short, keys.join('.'));
+    if (parent?.[key]) parent[key] = { ref: path, size: `${Math.ceil(Buffer.byteLength(JSON.stringify(parent[key])) / 1024)} KB`, read: `packpat projects get ${id} --part ${path}` };
+  }
+  return short;
+}
+
 async function savePreview(body, id, folder) {
   const directory = resolve(folder || 'packpat-preview');
   await mkdir(directory, { recursive: true });
@@ -237,18 +249,39 @@ async function savePreview(body, id, folder) {
   console.log(JSON.stringify({ version: body.version, files, studioUrl: body.studioUrl }, null, 2));
 }
 
+export async function savePictures({ images, ...result }, folder) {
+  const directory = resolve(folder || 'packpat-preview');
+  await mkdir(directory, { recursive: true });
+  const files = {};
+  for (const image of images) {
+    const file = join(directory, `${result.jobId ? `${String(result.jobId).slice(0, 8)}-` : ''}${image.name.replace(/[^\w-]/g, '')}.jpg`);
+    await writeFile(file, Buffer.from(image.data, 'base64'));
+    files[image.name] = file;
+  }
+  console.log(JSON.stringify({ ...result, files }, null, 2));
+}
+
 async function accountAction(collection, command, args) {
   const json = args.includes('--json');
   const full = args.includes('--full');
-  const operands = args.filter(arg => arg !== '--json' && arg !== '--full');
+  const faceAt = command === 'preview' ? args.indexOf('--face') : -1;
+  const face = faceAt < 0 ? null : args[faceAt + 1];
+  if (faceAt >= 0 && !/^[\w-]{1,40}$/.test(face || '')) throw new Error('Provide a face ID after --face.');
+  const partAt = command === 'get' && collection === 'projects' ? args.indexOf('--part') : -1;
+  const part = partAt < 0 ? null : args[partAt + 1];
+  if (partAt >= 0 && !/^[\w-]+(\.[\w-]+)*$/.test(part || '')) throw new Error('Provide a ref such as design.factoryDieline.geometry after --part.');
+  const flagged = [faceAt, partAt].flatMap(at => at < 0 ? [] : [at, at + 1]);
+  const operands = args.filter((arg, index) => arg !== '--json' && arg !== '--full' && !flagged.includes(index));
   const folder = command === 'preview' && operands.length === 2 ? operands.pop() : null;
   const inlineVersion = command === 'dieline' && operands[1] === '--version';
   if (inlineVersion && (operands.length !== 3 || !/^[a-f0-9]{64}$/.test(operands[2]))) throw new Error('Provide the current project version.');
   const version = inlineVersion ? operands.pop() : null;
   const formats = {
     comparisons: { quote: 1 }, credits: { list: 0 }, jobs: { get: 1 }, reconstructions: { start: 1, get: 1, import: 1 }, orders: { list: 0, get: 1 },
-    projects: { list: 0, get: 1, create: 2, edit: 2, preflight: 1, preview: 1, quote: 2, checkout: 2, studio: 1, dieline: 2, generate: 3, 'generate-box': 3 },
+    projects: { list: 0, get: 1, create: 2, edit: 2, preflight: 1, preview: 1, quote: 2, checkout: 2, studio: 1, dieline: 2, generate: 3, looks: 3, 'generate-box': 3 },
   }[collection];
+  // jobs get JOB_ID [FOLDER]: a finished set of looks comes with a picture to save
+  const jobFolder = collection === 'jobs' && command === 'get' && operands.length === 2 ? operands.pop() : null;
   if (!Object.hasOwn(formats, command) || operands.length !== formats[command]) throw new Error('See packpat --help for command arguments.');
   const [first, second, third] = operands;
   const comparison = collection === 'comparisons';
@@ -257,17 +290,17 @@ async function accountAction(collection, command, args) {
   const origin = accountOrigin();
   const credential = await readCredential(credentialFile(origin).file);
   if (!credential?.token || credential.expiresAt <= Date.now()) throw new Error('Run packpat auth login first.');
-  const path = comparison ? collection : [collection, id, ...(['preflight', 'preview', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/');
+  const path = comparison ? collection : [collection, id, ...(['preflight', 'preview', 'quote', 'checkout', 'studio', 'dieline', 'generate', 'looks', 'generate-box', 'import'].includes(command) ? [command] : [])].filter(Boolean).join('/') + (face ? `?face=${face}` : '');
   const data = version ? { version } : (['create', 'start'].includes(command) || comparison) ? await loadInput(first) : second ? await loadInput(second) : undefined;
-  if (command === 'generate-box' && typeof data?.brief === 'string' && data.brief.trim().length > 1000) {
+  if (['looks', 'generate-box'].includes(command) && typeof data?.brief === 'string' && data.brief.trim().length > 1000) {
     throw new Error(`Shorten the brief to 1000 characters or fewer (it has ${data.brief.trim().length}). Nothing was charged.`);
   }
   // Requests that carry pictures, or make the server process them, get as long as the other slow ones.
-  const slow = ['preview', 'dieline', 'quote', 'checkout', 'generate', 'generate-box', 'create', 'edit', 'start', 'import'];
+  const slow = ['preview', 'dieline', 'quote', 'checkout', 'generate', 'looks', 'generate-box', 'create', 'edit', 'start', 'import'];
   const { result, body } = await request(origin, path, {
-    token: credential.token, data: await fitArtworkRequest(origin, credential.token, data, collection, command),
+    token: credential.token, data: comparison ? { ...data, pictures: true } : await fitArtworkRequest(origin, credential.token, data, collection, command),
     method: command === 'edit' ? 'PATCH' : ['studio', 'import'].includes(command) ? 'POST' : undefined,
-    key: command === 'create' ? second : ['generate', 'generate-box'].includes(command) ? third : undefined,
+    key: command === 'create' ? second : ['generate', 'looks', 'generate-box'].includes(command) ? third : undefined,
     timeout: slow.includes(command) ? 120_000 : undefined,
   });
   if (!result.ok || !body) {
@@ -275,7 +308,14 @@ async function accountAction(collection, command, args) {
     throw new Error(body?.error || `PackPat request failed (HTTP ${result.status}).`);
   }
   if (command === 'preview') return savePreview(body, id, folder);
-  if (collection === 'projects' && command === 'get' && json && !full) return console.log(JSON.stringify(withoutPictureData(body), null, 2));
+  if (collection === 'jobs' && body.images) return savePictures(body, jobFolder);
+  if (comparison && body.images) return savePictures(body);
+  if (part) {
+    const value = valueAt(body, part);
+    if (value === undefined) throw new Error(`This design has no ${part}.`);
+    return console.log(JSON.stringify({ version: body.version, ref: part, value: full ? value : withoutPictureData(value) }, null, 2));
+  }
+  if (collection === 'projects' && command === 'get' && json && !full) return console.log(JSON.stringify(withRefs(withoutPictureData(body), id), null, 2));
   if (json || ['credits', 'jobs', 'reconstructions'].includes(collection) || !['list', 'get'].includes(command)) return console.log(JSON.stringify(body, null, 2));
   const rows = id ? [body] : body[collection];
   if (!rows.length) return console.log(`No saved PackPat ${collection}.`);

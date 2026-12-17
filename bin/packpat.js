@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { compare, auth, credits, jobs, orders, projects, reconstructions } from './account.js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { compare, auth, credits, jobs, orders, projects, reconstructions, savePictures } from './account.js';
 
 const help = `Usage: packpat recommend --length-mm N --width-mm N --height-mm N [options]
        packpat auth login [--no-browser] [--no-wait] [--write] [--generate]
        packpat auth finish
        packpat auth logout
        packpat projects list [--json]
-       packpat projects get PROJECT_ID [--json] [--full]
+       packpat projects get PROJECT_ID [--json] [--full] [--part REF]
        packpat projects preview PROJECT_ID [FOLDER]
        packpat projects create BRIEF.json IDEMPOTENCY_KEY
        packpat projects edit PROJECT_ID PATCH.json
@@ -46,12 +48,24 @@ const inputs = {
   'projects create': `BRIEF.json: {"structure": "mailer", "lengthMm": 128, "widthMm": 98, "heightMm": 36, "quantity": 100,
   "title"?: text, "brief"?: text, "productDims"?: [l, w, h], "use"?: "ship"|"gift"|"shelf", "weightG"?: n, "fragile"?: bool, "faces"?: {…}}
 IDEMPOTENCY_KEY: a new UUID; reuse it only to retry the same request.`,
+  'projects get': `--json leaves out picture data, dieline coordinates and drawing layout; each large part becomes {"ref", "size", "read"}.
+--part REF prints only that part with the design version, e.g. --part design.factoryDieline.geometry. --full prints everything.`,
   'projects edit': `PATCH.json: {"version": "from the last read", "quantity"?: n, "title"?: text, "faces"?: {"top": {"title"?, "subtitle"?, "caption"?,
-  "background"?, "ink"?, "accent"?: "#RRGGBB", "imageFile"?: "logo.png", "image"?: null}}}. Free: uses no design credits.`,
+  "background"?, "ink"?, "accent"?: "#RRGGBB", "imageFile"?: "logo.png", "image"?: null, "layers"?: [{"id"?, "text"?, "x"?, "y"?, "size"?, "remove"?}]}}}.
+A layer without id adds a text line; one with an id from "projects get" moves, resizes, rewords or removes it. x, y: where the middle of the layer
+goes, percent of the face from its left and top as "projects preview ID --face FACE" shows it. size: letter height, or picture width, in mm.
+The answer gives the box each layer now covers. Free: no design credits.`,
+  'projects looks': `BRIEF.json: {"version": "from projects dieline", "brief": "short: brand, words to print, what the customer asked for", "maxCredits": 1,
+  "referenceFiles"?: ["logo.png", "photo.jpg"] (up to 3), "designStyle"?: text, "comment"?: what to change, "round"?: 1 for different looks}
+IDEMPOTENCY_KEY: a new UUID. Draws six looks of the box in one picture; then packpat jobs get JOB_ID [FOLDER] saves it.`,
+  'jobs get': 'jobs get JOB_ID [FOLDER]: the state of a generation; a finished set of looks is saved to FOLDER (default packpat-preview).',
   'projects generate-box': `BRIEF.json: {"version": "from projects dieline", "brief": "at most 1000 characters", "maxCredits": approved budget,
-  "referenceFiles"?: ["logo.png", "photo.jpg"] (up to 3), "designStyle"?: text, "designDensity"?: text}
+  "referenceFiles"?: ["logo.png", "photo.jpg"] (up to 3), "designStyle"?: text, "designDensity"?: text,
+  "look"?: {"jobId": "of projects looks", "number": the one the customer picked}, "lookNote"?: what they want changed in it}
 IDEMPOTENCY_KEY: a new UUID. Redraws every printable face; then poll packpat jobs get JOB_ID.`,
-  'projects preview': 'Writes pictures of the closed box and of each outside face to FOLDER (default packpat-preview) and prints their paths. Free.',
+  'projects preview': `projects preview ID [FOLDER] [--face FACE]
+Writes pictures of the closed box and of each outside face to FOLDER (default packpat-preview) and prints their paths. Free.
+With --face, writes only that face, filling the whole picture: a point in it, as percent from the left and top, is a layer's x and y.`,
   'projects quote': `DELIVERY.json: {"version": "from projects dieline", ${delivery}}`,
   'projects checkout': `DELIVERY.json: {"version", ${delivery}, "service": "id of a quoted option", "recipient"?: {…}}`,
   compare: `JSON: {"brief": {"lengthMm", "widthMm", "heightMm", "quantity", "use"?}, ${delivery}}`,
@@ -94,7 +108,7 @@ async function run() {
     body[key] = Number(values[flag]);
   }
 
-  const url = new URL('/api/agent/v1/recommend', process.env.PACKPAT_API_ORIGIN || 'https://packpat.com');
+  const url = new URL('/api/agent/v1/recommend?pictures=1', process.env.PACKPAT_API_ORIGIN || 'https://packpat.com');
   const response = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
@@ -103,10 +117,16 @@ async function run() {
   if (!response.ok || !Array.isArray(result?.options)) {
     throw new Error(result?.error || `PackPat recommendation unavailable (HTTP ${response.status}).`);
   }
-  if (values.json) return console.log(JSON.stringify(result, null, 2));
+  if (values.json) return result.images?.length ? savePictures(result) : console.log(JSON.stringify(result, null, 2));
   if (!result.options.length) return console.log('No standard PackPat box matches those dimensions.');
-  for (const { name, innerMm, structure } of result.options) {
-    console.log(`${name} · ${innerMm.length} × ${innerMm.width} × ${innerMm.height} mm inside (${structure})`);
+  for (const [i, { name, innerMm, structure }] of result.options.entries()) {
+    console.log(`${i + 1}. ${name} · ${innerMm.length} × ${innerMm.width} × ${innerMm.height} mm inside (${structure})`);
+  }
+  for (const image of result.images || []) {
+    const directory = resolve('packpat-preview');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'boxes.jpg'), Buffer.from(image.data, 'base64'));
+    console.log(`Picture of these boxes: ${join(directory, 'boxes.jpg')}`);
   }
 }
 

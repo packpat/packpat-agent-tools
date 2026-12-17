@@ -48,6 +48,7 @@ For staging MCP, use the staging server's `/mcp` or `/mcp/chatgpt` endpoint. Con
 packpat auth login
 packpat projects list --json
 packpat projects get PROJECT_ID --json
+packpat projects get PROJECT_ID --part design.factoryDieline.geometry
 packpat auth logout
 ```
 
@@ -58,6 +59,7 @@ Open the PackPat approval link, sign in, and verify the matching code and reques
 | Step | Remote MCP | CLI |
 | --- | --- | --- |
 | Apply artwork | `prepare_upload`, share its link, then use the named `assets` from `get_upload` in face patches. One link supports up to six images. Add a new image to replace a placement with a new asset ID. | Set `faces.<face>.imageFile` to a PNG or JPEG path relative to the input JSON. |
+| Draw six looks to pick from | After `prepare_dieline`, call `draw_looks` and poll `get_generation`. | Run `packpat projects looks PROJECT_ID BRIEF.json IDEMPOTENCY_KEY`, then `packpat jobs get JOB_ID`. |
 | Generate a coordinated box | After `prepare_dieline`, call `generate_box` and poll `get_generation`. | Run `packpat projects generate-box PROJECT_ID BRIEF.json IDEMPOTENCY_KEY`, then `packpat jobs get JOB_ID`. |
 | Recreate packaging | Upload packaging photos and logo separately. Call `start_reconstruction`, poll `get_reconstruction`, then `import_reconstruction`. | Use `packpat reconstructions start INPUT.json`, `packpat reconstructions get JOB_ID`, and `packpat reconstructions import JOB_ID`. |
 | Prepare production layout | `prepare_dieline`, then `preflight_design`. | `packpat projects dieline PROJECT_ID --version HASH`, then `packpat projects preflight PROJECT_ID`. A JSON file containing `{"version":"CURRENT_VERSION"}` also works. |
